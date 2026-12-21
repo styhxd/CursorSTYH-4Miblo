@@ -19,6 +19,21 @@ function Get-FallbackReply([string]$json) {
   return '{}'
 }
 
+# The command is shown on the Desk, so anything that looks like a credential is
+# masked here, before it reaches the disk. Only the first characters are kept.
+function Hide-Secrets([string]$text) {
+  $t = ($text -replace '\s+', ' ').Trim()
+  if ($t.Length -gt 600) { $t = $t.Substring(0, 600) }
+  $t = $t -replace '(?i)(://)[^/\s:@]+:[^/\s@]+@', '$1***@'
+  $t = $t -replace '(?i)\b(bearer|basic)\s+[^\s"'']+', '$1 ***'
+  $t = $t -replace '(?i)([\w-]*(?:token|passw(?:or)?d|pwd|secret|api[_-]?key|credential|authorization)[\w-]*["'']?\s*[:=]\s*)("[^"]*"|''[^'']*''|\S+)', '$1***'
+  $t = $t -replace '(?i)(--?(?:token|passw(?:or)?d|pwd|secret|api[_-]?key|auth)\s+)("[^"]*"|''[^'']*''|\S+)', '$1***'
+  $t = $t -replace '\b(gh[pousr]_|github_pat_|sk-|xox[a-z]-|AKIA|AIza|eyJ)[\w.-]+', '***'
+  $t = $t -replace '[A-Za-z0-9+=_]{32,}', '***'
+  if ($t.Length -gt 90) { $t = $t.Substring(0, 90) }
+  return $t
+}
+
 function Write-StatusEvent([string]$json) {
   try {
     if (-not (Test-Path $stateDir)) { New-Item -ItemType Directory -Force -Path $stateDir | Out-Null }
@@ -36,13 +51,19 @@ function Write-StatusEvent([string]$json) {
     elseif ($p.hook_event_name -eq 'afterMCPExecution') { $tool = 'MCP' }
     elseif ($p.hook_event_name -eq 'afterFileEdit') { $tool = 'Edit' }
     $file = ''
-    $input = $p.tool_input
-    if ($input) {
+    $ti = $p.tool_input
+    $cmd = ''
+    $limit = $null
+    if ($ti -and $ti -isnot [string]) {
       foreach ($k in @('file_path', 'notebook_path', 'path', 'target_notebook')) {
-        if ($input.$k) {
-          $file = Split-Path -Leaf ([string]$input.$k)
+        if ($ti.$k) {
+          $file = Split-Path -Leaf ([string]$ti.$k)
           break
         }
+      }
+      if ($tool -eq 'Shell') {
+        if ($ti.command) { $cmd = Hide-Secrets ([string]$ti.command) }
+        if ($null -ne $ti.timeout) { $limit = $ti.timeout }
       }
     }
     $conversation = ''
@@ -54,6 +75,9 @@ function Write-StatusEvent([string]$json) {
       tool = $tool
       folder = $folder
       file = $file
+      id = [string]$p.tool_use_id
+      cmd = $cmd
+      limit = $limit
       conversation = $conversation
     }
     $line = ($rec | ConvertTo-Json -Compress)

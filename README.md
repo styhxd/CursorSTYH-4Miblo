@@ -9,13 +9,25 @@ Companion local para o Miblo Desk. A integração oficial do Cursor já cobre tr
 
 Nada disso aprova, responde ou começa tarefa. A regra do Miblo continua: ele mostra, não interfere.
 
-Enquanto o Cursor trabalha, esta página fica no Desk e mostra a ferramenta e o arquivo da vez. Quando o Cursor fica quieto, o mascote e o Meu computador voltam ao rodízio. A página só entra enquanto o Cursor está aberto.
+Enquanto o Cursor trabalha, esta página fica no Desk e o Meu computador aparece por 8 segundos a cada minuto e meio. Quando o Cursor fica quieto, o mascote e o Meu computador voltam ao rodízio normal. A página só entra enquanto o Cursor está aberto.
+
+## Como o aviso funciona
+
+O Cursor não avisa os hooks quando para e espera um clique. Por isso são três camadas:
+
+1. **Botões**: um leitor procura Run ou Approve ao lado de Skip ou Reject na janela do Cursor. Ele só lê, nunca clica.
+2. **Leitor cego**: se o leitor parar ou não enxergar a janela, uma ferramenta parada há mais de 15 segundos já gera o aviso.
+3. **Relógio**: um comando que passa do próprio tempo limite sem voltar também gera o aviso.
+
+Se o leitor ou o companion travar, ele é reiniciado sozinho. O estado atual fica em `state/health.json` e o histórico em `state/companion.log`.
 
 ## Conta
 
 Cada pessoa usa a própria conta. O companion lê a sessão do Cursor já aberta neste computador e pede os limites dessa conta. Não há login compartilhado, token no repositório, nem envio para outro servidor além do Cursor e do Miblo local.
 
 O Miblo também é o desta máquina: o token da Status API fica na pasta do Miblo, fora deste projeto.
+
+O começo de cada comando aparece no Desk e fica gravado em `state/events.jsonl`, só neste computador. Senhas, tokens e chaves em formatos conhecidos são mascarados antes de gravar, mas nenhuma máscara pega tudo: lembre disso se o Desk ficar à vista de outras pessoas.
 
 ## Instalar
 
@@ -34,6 +46,6 @@ O instalador sobe o companion agora e deixa um atalho em Inicializar. Os hooks d
 
 ## O que aparece
 
-Enquanto o Cursor trabalha, o Desk mostra o canto de programação com Auto e API, a ferramenta e o arquivo. Se o Cursor pedir confirmação, o Miblo fica amarelo e apita. Quando a tarefa termina, a tela fica azul com o check.
+Enquanto o Cursor trabalha, o monitor da cena mostra os comandos e arquivos da vez. Embaixo ficam Auto e API, a hora e há quanto tempo a tarefa roda. Se o Cursor pedir confirmação, o Miblo fica amarelo e apita. Quando a tarefa termina, a tela fica azul e diz quanto levou.
 
 A tela padrão de limites do Miblo fica desligada neste computador, porque o Cursor não alimenta aquele painel. Os números do Cursor ficam nesta página.

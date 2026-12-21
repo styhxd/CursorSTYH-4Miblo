@@ -30,13 +30,29 @@ $startup = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Startup
 $vbs = @"
 Set sh = CreateObject("Wscript.Shell")
 sh.CurrentDirectory = "$root"
-sh.Run """$node"" src\watch.mjs", 0, False
+sh.Run """$node"" src\run.mjs", 0, False
 "@
 Set-Content -Path $startup -Value $vbs -Encoding ASCII
 
-Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'src[/\\]watch\.mjs' } | ForEach-Object {
-  Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue
+# The supervisor goes first, or it would bring the old companion back.
+foreach ($name in 'run', 'watch') {
+  Get-CimInstance Win32_Process -Filter "Name = 'node.exe'" | Where-Object { $_.CommandLine -match "src[/\\]$name\.mjs" } | ForEach-Object {
+    Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue
+  }
 }
 
-Start-Process -FilePath $node -ArgumentList 'src\watch.mjs' -WorkingDirectory $root -WindowStyle Hidden
-Write-Output 'CursorSTYH 4Miblo installed. It uses the Cursor account signed in on this computer.'
+$version = (Get-Content (Join-Path $root 'package.json') -Raw | ConvertFrom-Json).version
+$health = Join-Path $root 'state\health.json'
+Remove-Item $health -Force -ErrorAction SilentlyContinue
+Start-Process -FilePath $node -ArgumentList 'src\run.mjs' -WorkingDirectory $root -WindowStyle Hidden
+
+# Only says it is installed once the new version is really the one running.
+$running = $null
+for ($i = 0; $i -lt 30 -and $running -ne $version; $i++) {
+  Start-Sleep -Seconds 1
+  try { $running = (Get-Content $health -Raw -ErrorAction Stop | ConvertFrom-Json).version } catch { $running = $null }
+}
+if ($running -ne $version) {
+  throw "CursorSTYH 4Miblo $version did not start. See state\companion.log"
+}
+Write-Output "CursorSTYH 4Miblo $version is running. It uses the Cursor account signed in on this computer."
