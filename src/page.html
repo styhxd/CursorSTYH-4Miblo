@@ -1,0 +1,322 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=240, height=240, initial-scale=1">
+<title>CursorSTYH 4Miblo</title>
+<style>
+  @font-face { font-family: 'Inter Tight'; src: url('fonts/InterTight-latin.woff2') format('woff2'); font-weight: 100 900; font-display: block; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 240px; height: 240px; overflow: hidden; background: #1a1424; }
+  body {
+    position: relative;
+    font-family: 'Inter Tight', system-ui, sans-serif;
+    color: #fff6ea;
+    -webkit-font-smoothing: antialiased;
+    --tone: #f0c27a;
+  }
+  body.working { --tone: #8ee0a8; }
+  body.needs { --tone: #ffc14d; }
+  body.done { --tone: #9ec7ff; }
+  canvas { position: absolute; left: 0; top: 0; width: 240px; height: 240px; }
+  .t { position: absolute; z-index: 10; white-space: nowrap; text-shadow: 0 1px 2px rgba(20,10,6,.45), 0 2px 12px rgba(20,10,6,.35); }
+  #lab { left: 10px; top: 9px; max-width: 142px; overflow: hidden; text-overflow: ellipsis; font-size: 9px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; opacity: .92; }
+  #mood {
+    right: 8px; top: 7px; padding: 2px 7px; border-radius: 9px;
+    background: rgba(28, 16, 10, .5); font-size: 9px; font-weight: 700;
+    letter-spacing: .06em; text-transform: uppercase; color: var(--tone); text-shadow: none;
+  }
+  #card {
+    position: absolute; z-index: 5; left: 6px; right: 6px; bottom: 6px; height: 80px; border-radius: 16px;
+    background: rgba(28, 16, 10, .58); box-shadow: 0 8px 18px rgba(20,10,6,.28), inset 0 1px 0 rgba(255,246,234,.1);
+  }
+  .lim { position: absolute; z-index: 10; top: 158px; width: 104px; }
+  #la { left: 16px; }
+  #lb { right: 16px; text-align: right; }
+  .lim .k { display: block; font-size: 9px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; opacity: .74; }
+  .lim .n { display: block; margin-top: 0; font-size: 26px; font-weight: 300; letter-spacing: -.04em; line-height: 28px; font-variant-numeric: tabular-nums; }
+  .lim .n small { font-size: 12px; font-weight: 500; opacity: .62; margin-left: 1px; }
+  .lim i { display: block; height: 3px; margin-top: 3px; border-radius: 2px; background: rgba(255,246,234,.16); overflow: hidden; }
+  .lim i u { display: block; height: 100%; width: 0; border-radius: 2px; background: var(--tone); }
+  #lb i u { margin-left: auto; }
+  #caption { position: absolute; z-index: 10; left: 16px; right: 16px; bottom: 12px; display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: 10px; font-weight: 600; line-height: 12px; }
+  #caption .a { color: var(--tone); overflow: hidden; text-overflow: ellipsis; max-width: 92px; }
+  #caption .b { opacity: .78; flex: none; max-width: 118px; overflow: hidden; text-overflow: ellipsis; }
+  #note { display: none; left: 14px; right: 14px; top: 172px; text-align: center; white-space: normal; }
+  #note b { display: block; font-size: 24px; font-weight: 500; letter-spacing: -.03em; line-height: 26px; }
+  #note span { display: block; margin-top: 5px; font-size: 11px; font-weight: 600; color: var(--tone); overflow: hidden; text-overflow: ellipsis; }
+  body.needs .lim, body.done .lim, body.needs #caption, body.done #caption { display: none; }
+  body.needs #note, body.done #note { display: block; }
+</style>
+</head>
+<body class="idle">
+<canvas id="scene" width="240" height="240"></canvas>
+<div class="t" id="lab">CursorSTYH 4Miblo</div>
+<div class="t" id="mood">Quieto</div>
+<div id="card"></div>
+<div class="lim" id="la"><span class="k">Auto</span><span class="n" id="v1">–<small>%</small></span><i><u id="u1"></u></i></div>
+<div class="lim" id="lb"><span class="k">API</span><span class="n" id="v2">–<small>%</small></span><i><u id="u2"></u></i></div>
+<div class="t" id="note"><b id="noteWord">Você</b><span id="noteSub">aprove no Cursor</span></div>
+<div id="caption"><span class="a" id="f1">à espera</span><span class="b" id="f2">zera 22/12</span></div>
+<script>
+const LANG = window.miblo?.lang === 'en' ? 'en' : 'pt';
+const T = {
+  pt: { working: 'Código', needs: 'Precisa', done: 'Pronto', idle: 'Quieto', wait: 'à espera', approve: 'aprove no Cursor', reset: 'zera', ask: 'Você', doneWord: 'Terminou', doneSub: 'pode voltar quando quiser' },
+  en: { working: 'Coding', needs: 'Needs you', done: 'Done', idle: 'Quiet', wait: 'waiting', approve: 'approve in Cursor', reset: 'resets', ask: 'You', doneWord: 'Finished', doneSub: 'come back whenever you want' },
+}[LANG];
+
+const canvas = document.getElementById('scene');
+const ctx = canvas.getContext('2d');
+const DPR = Math.min(2, Math.max(1, Math.round(window.devicePixelRatio || 1)));
+canvas.width = canvas.height = 240 * DPR;
+ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+
+function fmt(v) {
+  if (v == null || v === '') return null;
+  const n = Number(v);
+  if (!Number.isFinite(n)) return null;
+  return Math.max(0, Math.min(100, Math.round(n * 10) / 10));
+}
+function label(n) {
+  if (n == null) return '–<small>%</small>';
+  const s = Number.isInteger(n) ? String(n) : n.toFixed(1);
+  return `${s}<small>%</small>`;
+}
+function barColor(n) {
+  if (n == null) return 'rgba(255,246,234,.28)';
+  if (n >= 95) return '#f25c54';
+  if (n >= 80) return '#f7a621';
+  return null;
+}
+
+const LOOK = {
+  idle: { wall: ['#2a1c28', '#3d2a32', '#5a3b38'], rain: '#9eb6d8', glow: '240,194,122' },
+  working: { wall: ['#1a2420', '#243830', '#345044'], rain: '#8fb8a8', glow: '142,224,168' },
+  needs: { wall: ['#2c1c10', '#4a2e14', '#6a4218'], rain: '#e0b56a', glow: '255,193,77' },
+  done: { wall: ['#1a2234', '#24344c', '#34506c'], rain: '#9ec7ff', glow: '158,199,255' },
+};
+
+let mood = 'idle';
+let typed = 2;
+const rain = Array.from({ length: 28 }, (_, i) => ({ x: 156 + (i * 17) % 64, y: 36 + (i * 13) % 46, v: 18 + (i % 5) * 4 }));
+
+function roundRect(g, x, y, w, h, r) {
+  g.beginPath();
+  g.roundRect(x, y, w, h, r);
+}
+
+function paint(ms) {
+  const t = ms / 1000;
+  typed += mood === 'working' ? 0.08 : 0.02;
+  const L = LOOK[mood] || LOOK.idle;
+  const g = ctx;
+
+  const wall = g.createLinearGradient(0, 0, 0, 168);
+  wall.addColorStop(0, L.wall[0]);
+  wall.addColorStop(0.55, L.wall[1]);
+  wall.addColorStop(1, L.wall[2]);
+  g.fillStyle = wall;
+  g.fillRect(0, 0, 240, 240);
+
+  g.fillStyle = 'rgba(255,236,214,.045)';
+  for (let y = 14; y < 150; y += 16) for (let x = (y / 16) % 2 ? 8 : 0; x < 240; x += 16) {
+    g.fillRect(x, y, 1.2, 1.2);
+  }
+
+  g.save();
+  g.beginPath(); g.rect(153, 33, 70, 52); g.clip();
+  const night = g.createLinearGradient(0, 33, 0, 85);
+  night.addColorStop(0, mood === 'needs' ? '#3a2410' : '#15203c');
+  night.addColorStop(1, mood === 'needs' ? '#6a4218' : '#2a3c68');
+  g.fillStyle = night;
+  g.fillRect(153, 33, 70, 52);
+  g.fillStyle = mood === 'needs' ? '#ffd27a' : '#f4efd8';
+  g.beginPath(); g.arc(204, 46, 7, 0, Math.PI * 2); g.fill();
+  if (mood !== 'needs') {
+    g.fillStyle = '#15203c';
+    g.beginPath(); g.arc(207, 44, 6, 0, Math.PI * 2); g.fill();
+  }
+  g.strokeStyle = L.rain;
+  g.globalAlpha = 0.45;
+  g.lineWidth = 1;
+  for (const d of rain) {
+    const y = 34 + ((d.y + t * d.v) % 50);
+    g.beginPath(); g.moveTo(d.x, y); g.lineTo(d.x - 1.4, y + 6); g.stroke();
+  }
+  g.restore();
+  g.strokeStyle = '#efe2cf';
+  g.lineWidth = 5;
+  roundRect(g, 150.5, 30.5, 75, 57, 5); g.stroke();
+  g.fillStyle = '#efe2cf';
+  g.fillRect(186, 33, 3, 52);
+  g.fillRect(153, 57, 70, 3);
+  g.fillStyle = '#dccbb3';
+  roundRect(g, 144, 88, 88, 5, 2); g.fill();
+
+  const lamp = g.createRadialGradient(42, 78, 4, 70, 120, 78);
+  lamp.addColorStop(0, `rgba(${L.glow},.38)`);
+  lamp.addColorStop(1, `rgba(${L.glow},0)`);
+  g.fillStyle = lamp;
+  g.fillRect(0, 54, 160, 110);
+  g.fillStyle = '#3a2a24';
+  g.fillRect(28, 58, 4, 28);
+  g.fillStyle = '#c9a27a';
+  g.beginPath(); g.moveTo(18, 58); g.lineTo(42, 58); g.lineTo(38, 46); g.lineTo(22, 46); g.closePath(); g.fill();
+  g.fillStyle = `rgba(${L.glow},.9)`;
+  g.beginPath(); g.ellipse(30, 58, 8, 2.2, 0, 0, Math.PI * 2); g.fill();
+
+  g.save();
+  roundRect(g, 78, 84, 80, 48, 3); g.clip();
+  g.fillStyle = '#161221';
+  g.fillRect(78, 84, 80, 48);
+  for (let r = 0; r < 6; r++) {
+    const y = 90 + r * 6.4;
+    let x = 84;
+    const widths = [10, 16, 8, 13, 11];
+    for (let i = 0; i < 4; i++) {
+      const w = widths[(r * 3 + i) % widths.length];
+      const on = mood === 'working' ? ((typed + r * 0.6) % 7) > i * 0.5 : true;
+      if (!on) break;
+      g.fillStyle = i === 0 ? `rgba(${L.glow},.98)` : 'rgba(236,226,210,.78)';
+      g.fillRect(x, y, w, 2.4);
+      x += w + 3;
+    }
+  }
+  if (mood === 'working' && Math.floor(t * 2.4) % 2) {
+    g.fillStyle = '#fff6ea';
+    g.fillRect(146, 118, 1.5, 6);
+  }
+  if (mood === 'done') {
+    g.strokeStyle = '#9ec7ff';
+    g.lineWidth = 2.3;
+    g.lineCap = 'round';
+    g.beginPath(); g.moveTo(104, 110); g.lineTo(113, 119); g.lineTo(132, 98); g.stroke();
+  }
+  g.restore();
+
+  g.fillStyle = 'rgba(40,18,10,.28)';
+  g.beginPath(); g.ellipse(118, 154, 50, 3.4, 0, 0, Math.PI * 2); g.fill();
+  g.strokeStyle = '#efe6d8';
+  g.lineWidth = 7;
+  roundRect(g, 74.5, 80.5, 87, 57, 7); g.stroke();
+  g.fillStyle = '#cfc3b2';
+  roundRect(g, 104, 140, 28, 8, 2); g.fill();
+  g.fillStyle = '#b7aa98';
+  roundRect(g, 92, 147, 52, 5, 2); g.fill();
+
+  g.fillStyle = '#2b2420';
+  roundRect(g, 78, 152, 78, 9, 2); g.fill();
+  g.fillStyle = 'rgba(255,246,234,.18)';
+  for (let row = 0; row < 2; row++) for (let col = 0; col < 9; col++) {
+    g.fillRect(82 + col * 8, 154 + row * 3.2, 6, 2);
+  }
+
+  const wood = g.createLinearGradient(0, 156, 0, 240);
+  wood.addColorStop(0, '#8a5538');
+  wood.addColorStop(1, '#5c3424');
+  g.fillStyle = wood;
+  g.fillRect(0, 158, 240, 82);
+  g.fillStyle = '#c48962';
+  g.fillRect(0, 156, 240, 2);
+  g.fillStyle = 'rgba(40,18,10,.28)';
+  g.fillRect(0, 158, 240, 2);
+
+  g.fillStyle = 'rgba(40,18,10,.28)';
+  g.beginPath(); g.ellipse(46, 156, 14, 2.6, 0, 0, Math.PI * 2); g.fill();
+  const mug = g.createLinearGradient(34, 132, 60, 156);
+  mug.addColorStop(0, '#f3e2cf');
+  mug.addColorStop(1, '#d7b79a');
+  g.fillStyle = mug;
+  roundRect(g, 34, 132, 26, 24, 5); g.fill();
+  g.strokeStyle = '#d7b79a';
+  g.lineWidth = 3;
+  g.beginPath(); g.arc(62, 144, 6, -Math.PI / 2, Math.PI / 2); g.stroke();
+  g.fillStyle = '#6b3a28';
+  g.beginPath(); g.ellipse(47, 134, 11, 3, 0, 0, Math.PI * 2); g.fill();
+  g.strokeStyle = 'rgba(255,246,234,.35)';
+  g.lineWidth = 1.2;
+  for (let i = 0; i < 3; i++) {
+    const sx = 40 + i * 5;
+    const sy = 128 - ((t * 10 + i * 7) % 16);
+    g.beginPath();
+    g.moveTo(sx, 130);
+    g.quadraticCurveTo(sx + 3, sy + 6, sx - 1, sy);
+    g.stroke();
+  }
+
+  g.fillStyle = '#c9604a';
+  g.beginPath(); g.moveTo(206, 142); g.lineTo(228, 142); g.lineTo(225, 158); g.lineTo(209, 158); g.closePath(); g.fill();
+  g.fillStyle = '#de7552';
+  roundRect(g, 204, 138, 26, 6, 2); g.fill();
+  const leaf = mood === 'working' ? '#3fae69' : '#57c47a';
+  g.fillStyle = leaf;
+  [[-0.75, 15], [-0.25, 19], [0.3, 17], [0.78, 13]].forEach(([a, len], i) => {
+    g.save(); g.translate(217, 138); g.rotate(a + Math.sin(t * 1.15 + i) * 0.05);
+    g.beginPath(); g.moveTo(0, 0); g.quadraticCurveTo(-3.6, -len * 0.5, 0, -len); g.quadraticCurveTo(3.6, -len * 0.5, 0, 0); g.fill();
+    g.restore();
+  });
+
+  g.fillStyle = 'rgba(40,18,10,.28)';
+  g.beginPath(); g.ellipse(188, 156, 14, 2.6, 0, 0, Math.PI * 2); g.fill();
+  g.fillStyle = '#1c1c20';
+  roundRect(g, 174, 126, 28, 28, 6); g.fill();
+  g.fillStyle = '#111114';
+  roundRect(g, 199, 130, 5, 22, 2); g.fill();
+  g.fillStyle = '#2a2a30';
+  roundRect(g, 174, 124, 28, 5, 2); g.fill();
+  g.fillStyle = '#050506';
+  roundRect(g, 178, 132, 20, 16, 3); g.fill();
+  const blink = Math.sin(t * 1.7) > 0.92;
+  const eyeH = blink ? 1.2 : 5;
+  const eyeY = blink ? 139.4 : 137.4;
+  const eye = mood === 'needs' ? '#ffc14d' : mood === 'done' ? '#9ec7ff' : '#f0c27a';
+  g.fillStyle = eye;
+  roundRect(g, 182, eyeY, 4.4, eyeH, 1.4); g.fill();
+  roundRect(g, 190, eyeY, 4.4, eyeH, 1.4); g.fill();
+
+  requestAnimationFrame(paint);
+}
+
+function show(d) {
+  d = d || {};
+  const state = d.state || 'idle';
+  mood = state === 'needs_you' ? 'needs' : state === 'working' ? 'working' : state === 'done' ? 'done' : 'idle';
+  document.body.className = mood;
+  document.getElementById('mood').textContent = T[state === 'needs_you' ? 'needs' : state] || T.idle;
+
+  const auto = d.limitsOk ? fmt(d.auto) : null;
+  const api = d.limitsOk ? fmt(d.api) : null;
+  document.getElementById('v1').innerHTML = label(auto);
+  document.getElementById('v2').innerHTML = label(api);
+  document.getElementById('u1').style.width = (auto ?? 0) + '%';
+  document.getElementById('u2').style.width = (api ?? 0) + '%';
+  document.getElementById('u1').style.background = barColor(auto) || '';
+  document.getElementById('u2').style.background = barColor(api) || '';
+
+  if (state === 'needs_you') {
+    document.getElementById('noteWord').textContent = T.ask;
+    document.getElementById('noteSub').textContent = d.detail || T.approve;
+  } else if (state === 'done') {
+    document.getElementById('noteWord').textContent = T.doneWord;
+    document.getElementById('noteSub').textContent = d.reset ? `${T.reset} ${d.reset}` : T.doneSub;
+  } else {
+    document.getElementById('f1').textContent = d.detail || T.wait;
+    document.getElementById('f2').textContent = d.reset ? `${T.reset} ${d.reset}` : (d.folder || 'Cursor');
+  }
+  window.miblo?.quality?.(state === 'needs_you' || state === 'done' ? 'ultra' : 'high');
+}
+
+const SAMPLES = {
+  idle: { state: 'idle', folder: 'CursorSTYH 4Miblo', detail: 'à espera', total: 81.7, auto: 85.1, api: 0, reset: '22/12 11:54', limitsOk: true },
+  working: { state: 'working', folder: 'CursorSTYH 4Miblo', detail: 'Shell', total: 81.7, auto: 85.1, api: 0, reset: '22/12 11:54', limitsOk: true },
+  needs: { state: 'needs_you', folder: 'CursorSTYH 4Miblo', detail: 'aprove no Cursor', total: 81.7, auto: 85.1, api: 0, reset: '22/12 11:54', limitsOk: true },
+  done: { state: 'done', folder: 'CursorSTYH 4Miblo', detail: 'terminou', total: 81.7, auto: 85.1, api: 0, reset: '22/12 11:54', limitsOk: true },
+};
+if (window.miblo?.data) show(window.miblo.data);
+else show(SAMPLES[location.hash.slice(1)] || SAMPLES.idle);
+window.miblo?.on?.('data', show);
+addEventListener('hashchange', () => { if (!window.miblo?.data) show(SAMPLES[location.hash.slice(1)] || SAMPLES.idle); });
+requestAnimationFrame(paint);
+</script>
+</body>
+</html>

@@ -1,0 +1,17 @@
+{
+  "name": "cursorstyh-4miblo",
+  "version": "1.0.0",
+  "private": false,
+  "type": "module",
+  "description": "CursorSTYH 4Miblo: precisa de você e limites do Cursor no Miblo Desk.",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node src/watch.mjs",
+    "hello": "node src/hello.mjs"
+  },
+  "dependencies": {
+    "@miblo/status": "file:miblo-status-2.4.0.tgz"
+  }
+}

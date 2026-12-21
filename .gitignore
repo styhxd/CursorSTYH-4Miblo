@@ -1,0 +1,14 @@
+node_modules/
+state/
+src/diag-*.mjs
+src/diag-*.ps1
+*.log
+*.tgz
+!miblo-status-2.4.0.tgz
+*.tgz.sig
+SHA256SUMS
+.DS_Store
+.env
+*.token
+release/
+
