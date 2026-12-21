@@ -9,7 +9,7 @@ Companion local para o Miblo Desk. A integração oficial do Cursor já cobre tr
 
 Nada disso aprova, responde ou começa tarefa. A regra do Miblo continua: ele mostra, não interfere.
 
-O mascote e o Meu computador continuam no rodízio. A página do Cursor só entra enquanto o Cursor está aberto.
+Enquanto o Cursor trabalha, esta página fica no Desk e mostra a ferramenta e o arquivo da vez. Quando o Cursor fica quieto, o mascote e o Meu computador voltam ao rodízio. A página só entra enquanto o Cursor está aberto.
 
 ## Conta
 
@@ -34,6 +34,6 @@ O instalador sobe o companion agora e deixa um atalho em Inicializar. Os hooks d
 
 ## O que aparece
 
-Quando o Cursor está aberto e quieto, o Desk mostra o canto de programação com Auto e API. Se o Cursor pedir confirmação, o Miblo fica amarelo e apita. Quando a tarefa termina, a tela fica azul com o check.
+Enquanto o Cursor trabalha, o Desk mostra o canto de programação com Auto e API, a ferramenta e o arquivo. Se o Cursor pedir confirmação, o Miblo fica amarelo e apita. Quando a tarefa termina, a tela fica azul com o check.
 
 A tela padrão de limites do Miblo fica desligada neste computador, porque o Cursor não alimenta aquele painel. Os números do Cursor ficam nesta página.

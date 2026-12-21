@@ -2,7 +2,8 @@
 // Official hooks already show working / finished. This program adds:
 //   - needs you, with the yellow alert, without approving anything
 //   - a Cursor page with usage, only while Cursor is open
-// The pet and Meu computador stay in the normal rotation.
+// While Cursor is working, this page takes the App screen. When Cursor is
+// quiet, the pet and Meu computador stay in the normal rotation.
 
 import { spawn, execFile } from 'node:child_process';
 import fs from 'node:fs';
@@ -156,6 +157,7 @@ const live = {
   state: 'idle',
   detail: 'à espera',
   tool: '',
+  file: '',
   pendingAsk: false,
   lastEventAt: 0,
   doneUntil: 0,
@@ -167,6 +169,7 @@ const live = {
 function applyEvent(ev) {
   live.lastEventAt = Date.now();
   if (ev.folder) live.folder = folderName(ev.folder);
+  if (ev.file) live.file = clip(ev.file, 22);
   const name = ev.event;
   if (name === 'sessionStart' || name === 'beforeSubmitPrompt') {
     live.state = 'working';
@@ -181,7 +184,7 @@ function applyEvent(ev) {
       live.detail = 'pergunta no Cursor';
     } else {
       live.state = 'working';
-      live.detail = clip(ev.tool || 'trabalhando', 28);
+      live.detail = clip(ev.file ? `${ev.tool || 'trabalhando'} · ${ev.file}` : ev.tool || 'trabalhando', 28);
     }
   } else if (
     name === 'postToolUse' ||
@@ -193,7 +196,7 @@ function applyEvent(ev) {
     live.pendingAsk = false;
     live.tool = ev.tool || live.tool;
     live.state = 'working';
-    live.detail = clip(ev.tool || 'trabalhando', 28);
+    live.detail = clip(ev.file || live.file ? `${ev.tool || live.tool || 'trabalhando'} · ${ev.file || live.file}` : ev.tool || live.tool || 'trabalhando', 28);
   } else if (name === 'afterAgentResponse') {
     if (live.state !== 'needs_you') live.detail = 'respondendo';
   } else if (name === 'stop') {
@@ -213,6 +216,7 @@ function pageData() {
   return {
     state: live.state,
     folder: live.folder,
+    file: live.file,
     detail: live.detail,
     total: u?.ok ? u.total : null,
     auto: u?.ok ? u.auto : null,
@@ -238,12 +242,20 @@ async function main() {
   console.log(`Miblo ${hello.version}, API ${hello.api}`);
 
   const screen = miblo.screen({ tool: TOOL });
-  await safe(() => screen.show(false));
   await safe(() => screen.release());
+  await safe(() => screen.clear());
 
   let pageOn = false;
   let job = null;
-  let offset = fs.existsSync(EVENTS) ? fs.statSync(EVENTS).size : 0;
+  let offset = 0;
+  if (fs.existsSync(EVENTS)) {
+    const prior = readNewEvents(0);
+    offset = prior.offset;
+    for (const ev of prior.events.slice(-40)) {
+      if (ev.conversation === 'hook-smoke') continue;
+      applyEvent(ev);
+    }
+  }
   let lastUsage = 0;
   let lastUi = 0;
   let lastHooks = 0;
@@ -252,14 +264,46 @@ async function main() {
   let lastSession = '';
   let lastHold = '';
   let pageStamp = 0;
+  let pinned = false;
+  let lastPinAt = 0;
+  let lastLimitsOff = 0;
+
+  function holdDesk(on) {
+    const args = on ? ['apps', 'pin', 'cursor-desk', 'always'] : ['apps', 'unpin'];
+    execFile('cmd.exe', ['/c', 'miblo', ...args], { windowsHide: true }, () => {});
+  }
+
+  async function setPin(on) {
+    if (pinned === on) return;
+    const now = Date.now();
+    if (now - lastPinAt < 11000) return;
+    lastPinAt = now;
+    holdDesk(on);
+    try {
+      await screen.show(on);
+      pinned = on;
+    } catch (e) {
+      if (e instanceof MibloError && (e.code === 'rate_limited' || e.code === 'busy' || e.code === 'no_card')) {
+        pinned = on;
+        return;
+      }
+      console.error('pin:', e.code || e.message);
+    }
+  }
 
   async function ensurePage(data) {
     const stamp = fs.existsSync(path.join(ROOT, PAGE)) ? fs.statSync(path.join(ROOT, PAGE)).mtimeMs : 0;
-    if (!pageOn || stamp !== pageStamp) {
+    if (pageOn && stamp !== pageStamp) {
+      await safe(() => screen.clear());
+      pageOn = false;
+      pinned = false;
+      lastSent = '';
+    }
+    if (!pageOn) {
       await screen.page(PAGE, { data, quality: 'high', max: 'ultra', render: 'realtime' });
-      await safe(() => screen.show(false));
       pageOn = true;
       pageStamp = stamp;
+      console.log(`página nova no Desk: ${PAGE}`);
     }
   }
 
@@ -269,6 +313,7 @@ async function main() {
     await safe(() => screen.show(false));
     await safe(() => screen.clear());
     pageOn = false;
+    pinned = false;
     lastSent = '';
   }
 
@@ -333,8 +378,14 @@ async function main() {
       }
     }
 
+    if (now - lastLimitsOff > 60000 || lastLimitsOff === 0) {
+      lastLimitsOff = now;
+      execFile('cmd.exe', ['/c', 'miblo', 'rotate', 'off'], { windowsHide: true }, () => {});
+    }
+
     if (!live.cursorOn) {
       live.state = 'idle';
+      await setPin(false);
       await dropPage();
       if (job) {
         try {
@@ -363,14 +414,17 @@ async function main() {
       }
     }
 
-    const hold = live.state === 'needs_you' ? 'needs' : live.state === 'done' ? 'done' : '';
+    const hold = live.state === 'needs_you' ? 'needs' : live.state === 'done' ? 'done' : live.state === 'working' ? 'working' : '';
+    if (hold) await setPin(true);
+    else {
+      if (pinned) await safe(() => screen.release());
+      await setPin(false);
+    }
     if (hold && hold !== lastHold) {
       lastHold = hold;
-      await safe(() => screen.request({ seconds: hold === 'needs' ? 90 : 20 }));
+      if (hold !== 'working') await safe(() => screen.request({ seconds: hold === 'needs' ? 90 : 20 }));
     } else if (!hold && lastHold) {
       lastHold = '';
-      await safe(() => screen.release());
-      await safe(() => screen.show(false));
     }
 
     if (!job) {

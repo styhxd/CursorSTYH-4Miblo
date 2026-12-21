@@ -35,6 +35,16 @@ function Write-StatusEvent([string]$json) {
     elseif ($p.hook_event_name -eq 'afterShellExecution') { $tool = 'Shell' }
     elseif ($p.hook_event_name -eq 'afterMCPExecution') { $tool = 'MCP' }
     elseif ($p.hook_event_name -eq 'afterFileEdit') { $tool = 'Edit' }
+    $file = ''
+    $input = $p.tool_input
+    if ($input) {
+      foreach ($k in @('file_path', 'notebook_path', 'path', 'target_notebook')) {
+        if ($input.$k) {
+          $file = Split-Path -Leaf ([string]$input.$k)
+          break
+        }
+      }
+    }
     $conversation = ''
     if ($p.conversation_id) { $conversation = [string]$p.conversation_id }
     elseif ($p.session_id) { $conversation = [string]$p.session_id }
@@ -43,6 +53,7 @@ function Write-StatusEvent([string]$json) {
       event = [string]$p.hook_event_name
       tool = $tool
       folder = $folder
+      file = $file
       conversation = $conversation
     }
     $line = ($rec | ConvertTo-Json -Compress)

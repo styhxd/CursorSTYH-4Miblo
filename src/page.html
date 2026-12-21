@@ -40,8 +40,8 @@
   .lim i u { display: block; height: 100%; width: 0; border-radius: 2px; background: var(--tone); }
   #lb i u { margin-left: auto; }
   #caption { position: absolute; z-index: 10; left: 16px; right: 16px; bottom: 12px; display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: 10px; font-weight: 600; line-height: 12px; }
-  #caption .a { color: var(--tone); overflow: hidden; text-overflow: ellipsis; max-width: 92px; }
-  #caption .b { opacity: .78; flex: none; max-width: 118px; overflow: hidden; text-overflow: ellipsis; }
+  #caption .a { color: var(--tone); overflow: hidden; text-overflow: ellipsis; max-width: 108px; }
+  #caption .b { opacity: .78; flex: none; max-width: 102px; overflow: hidden; text-overflow: ellipsis; }
   #note { display: none; left: 14px; right: 14px; top: 172px; text-align: center; white-space: normal; }
   #note b { display: block; font-size: 24px; font-weight: 500; letter-spacing: -.03em; line-height: 26px; }
   #note span { display: block; margin-top: 5px; font-size: 11px; font-weight: 600; color: var(--tone); overflow: hidden; text-overflow: ellipsis; }
@@ -299,6 +299,9 @@ function show(d) {
   } else if (state === 'done') {
     document.getElementById('noteWord').textContent = T.doneWord;
     document.getElementById('noteSub').textContent = d.reset ? `${T.reset} ${d.reset}` : T.doneSub;
+  } else if (state === 'working') {
+    document.getElementById('f1').textContent = d.detail || T.working;
+    document.getElementById('f2').textContent = d.file || d.folder || 'Cursor';
   } else {
     document.getElementById('f1').textContent = d.detail || T.wait;
     document.getElementById('f2').textContent = d.reset ? `${T.reset} ${d.reset}` : (d.folder || 'Cursor');
@@ -308,7 +311,7 @@ function show(d) {
 
 const SAMPLES = {
   idle: { state: 'idle', folder: 'CursorSTYH 4Miblo', detail: 'à espera', total: 81.7, auto: 85.1, api: 0, reset: '22/12 11:54', limitsOk: true },
-  working: { state: 'working', folder: 'CursorSTYH 4Miblo', detail: 'Shell', total: 81.7, auto: 85.1, api: 0, reset: '22/12 11:54', limitsOk: true },
+  working: { state: 'working', folder: 'CursorSTYH 4Miblo', file: 'watch.mjs', detail: 'Edit · watch.mjs', total: 81.7, auto: 85.1, api: 0, reset: '22/12 11:54', limitsOk: true },
   needs: { state: 'needs_you', folder: 'CursorSTYH 4Miblo', detail: 'aprove no Cursor', total: 81.7, auto: 85.1, api: 0, reset: '22/12 11:54', limitsOk: true },
   done: { state: 'done', folder: 'CursorSTYH 4Miblo', detail: 'terminou', total: 81.7, auto: 85.1, api: 0, reset: '22/12 11:54', limitsOk: true },
 };
