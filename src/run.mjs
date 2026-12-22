@@ -17,6 +17,26 @@ try {
   if (fs.statSync(LOG).size > 500_000) fs.renameSync(LOG, LOG + '.old');
 } catch {}
 
+const PIDFILE = path.join(STATE, 'run.pid');
+
+function alive(pid) {
+  if (!pid) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// Cursor may ask to start us while we are already running.
+try {
+  const old = Number(fs.readFileSync(PIDFILE, 'utf8'));
+  if (old && old !== process.pid && alive(old)) process.exit(0);
+} catch {}
+fs.writeFileSync(PIDFILE, String(process.pid));
+
+
 function note(text) {
   try {
     fs.appendFileSync(LOG, `${new Date().toISOString()} ${String(text).trimEnd()}\n`);

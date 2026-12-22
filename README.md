@@ -9,7 +9,7 @@ Companion local para o Miblo Desk. A integração oficial do Cursor já cobre tr
 
 Nada disso aprova, responde ou começa tarefa. A regra do Miblo continua: ele mostra, não interfere.
 
-Enquanto o Cursor trabalha, esta página fica no Desk e o Meu computador aparece por 8 segundos a cada minuto e meio. Quando o Cursor fica quieto, o mascote e o Meu computador voltam ao rodízio normal. A página só entra enquanto o Cursor está aberto.
+Enquanto o Cursor trabalha, esta página fica no Desk e o Meu computador aparece por 8 segundos a cada minuto e meio. Quando o Cursor fica quieto ou fechado, fica só o Meu computador: a tela do mascote não entra, porque nela o Miblo sempre escreve "limites indisponíveis" e não há opção para esconder. A página só entra enquanto o Cursor está aberto.
 
 ## Como o aviso funciona
 
@@ -43,6 +43,8 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1
 ```
 
 O instalador sobe o companion agora e deixa um atalho em Inicializar. Os hooks do Cursor passam a apontar para esta pasta.
+
+Quando o Cursor abre uma pasta, ele também sobe o companion se ele não estiver rodando. Isso cobre o caso de o computador ter desligado ou o Miblo ter ficado fora. Se o Desk estava desligado, a página volta sozinha quando o Miblo reaparece.
 
 ## O que aparece
 

@@ -3,7 +3,8 @@
 //   - needs you, with the yellow alert, without approving anything
 //   - a Cursor page with usage and the command of the moment
 // While Cursor works, this page has the Desk and Meu computador gets a short
-// turn. When Cursor is quiet, the normal rotation comes back.
+// turn. When Cursor is quiet, Meu computador stays: the pet's own screen always
+// carries "limites indisponíveis" here and Miblo has no setting to hide it.
 //
 // "Needs you" has three layers, so one blind spot does not silence it:
 //   1. the scanner sees Run/Approve next to Skip/Reject in Cursor
@@ -19,10 +20,14 @@ import { MibloStatus, MibloError } from '@miblo/status';
 import { readCursorUsage } from './usage.mjs';
 
 const MIBLO_DATA = path.join(process.env.LOCALAPPDATA || '', 'Miblo', 'data');
-if (!process.env.MIBLO_TOKEN) {
+
+function loadToken() {
   const tokenFile = path.join(MIBLO_DATA, 'sdk.token');
-  if (fs.existsSync(tokenFile)) process.env.MIBLO_TOKEN = fs.readFileSync(tokenFile, 'utf8').trim();
+  try {
+    if (fs.existsSync(tokenFile)) process.env.MIBLO_TOKEN = fs.readFileSync(tokenFile, 'utf8').trim();
+  } catch {}
 }
+loadToken();
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const STATE = path.join(ROOT, 'state');
@@ -61,6 +66,8 @@ function folderName(p) {
 }
 
 const soft = (e) => e instanceof MibloError && ['rate_limited', 'busy', 'no_card'].includes(e.code);
+const away = (e) => e instanceof MibloError && ['bridge_unavailable', 'timeout', 'sdk_off', 'not_authorised', 'no_token'].includes(e.code);
+const took = (r) => !r || r.delivered == null || r.delivered > 0;
 
 async function safe(fn) {
   try {
@@ -94,6 +101,7 @@ function hookCmd(file, marker) {
 
 const HOOK_CMD = hookCmd('cursor-hook.ps1', 'hook.js');
 const REPLY_CMD = hookCmd('cursor-reply.ps1', 'reply-hook.js');
+const WAKE_CMD = `powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "${path.join(ROOT, 'hooks', 'wake.ps1')}"`;
 
 const STATUS_EVENTS = [
   'sessionStart',
@@ -121,6 +129,12 @@ function ensureHooks() {
       json.hooks[ev] = want;
       changed = true;
     }
+  }
+  // Fires when Cursor opens a folder, before any chat. Starts us if we are down.
+  const wake = [{ command: WAKE_CMD, timeout: 5 }];
+  if (JSON.stringify(json.hooks.workspaceOpen ?? []) !== JSON.stringify(wake)) {
+    json.hooks.workspaceOpen = wake;
+    changed = true;
   }
   if (changed) fs.writeFileSync(HOOKS, JSON.stringify(json, null, 2) + '\n');
 }
@@ -384,13 +398,15 @@ const pin = { busy: false, checkedAt: 0, want: null, fails: 0 };
 
 function wantedPin(state, now, codingSince) {
   if (state === 'needs_you' || state === 'done') return APP;
-  if (state !== 'working') return '';
-  if (!readJson(path.join(MIBLO_DATA, 'apps.json'))?.enabled?.includes(COMPUTER)) return APP;
+  const computer = readJson(path.join(MIBLO_DATA, 'apps.json'))?.enabled?.includes(COMPUTER);
+  // Quiet: never back to the pet, whose screen always says "limites indisponíveis".
+  if (state !== 'working') return computer ? COMPUTER : live.cursorOn ? APP : '';
+  if (!computer) return APP;
   return (now - codingSince) % (CURSOR_TURN + COMPUTER_TURN) < CURSOR_TURN ? APP : COMPUTER;
 }
 
 // Compares with what Miblo really holds, so a command that failed is retried.
-async function syncPin(want, screen, now) {
+async function syncPin(want, screen, now, quiet = false) {
   if (pin.busy || (want === pin.want && now - pin.checkedAt < 5000)) return;
   pin.busy = true;
   pin.want = want;
@@ -401,9 +417,11 @@ async function syncPin(want, screen, now) {
       pin.fails = 0;
       return;
     }
+    const mine = held === APP || (fs.existsSync(PIN_MARK) && fs.readFileSync(PIN_MARK, 'utf8') === held);
+    // While quiet, a pin the person placed stays.
+    if (quiet && held && !mine) return;
     if (!want) {
       // Only take off a pin this program placed.
-      const mine = held === APP || (fs.existsSync(PIN_MARK) && fs.readFileSync(PIN_MARK, 'utf8') === held);
       if (mine) {
         console.log('Desk: rodízio normal');
         await mibloCmd(['apps', 'unpin']);
@@ -445,13 +463,6 @@ async function refreshUsage() {
 async function main() {
   ensureHooks();
   trimEvents();
-  const miblo = new MibloStatus();
-  const hello = await miblo.hello();
-  console.log(`CursorSTYH 4Miblo ${VERSION}, Miblo ${hello.version}, API ${hello.api}`);
-
-  const screen = miblo.screen({ tool: TOOL });
-  await safe(() => screen.release());
-  await safe(() => screen.clear());
 
   const prior = readNewEvents(0);
   let offset = prior.offset;
@@ -459,6 +470,11 @@ async function main() {
   live.since = Number(prior.events.findLast((ev) => ev.event === 'beforeSubmitPrompt')?.t) || 0;
   for (const ev of prior.events.slice(-60)) if (ev.conversation !== 'hook-smoke') applyEvent(ev);
 
+  let miblo = null;
+  let screen = null;
+  let linked = false;
+  let awayLogged = false;
+  let deskAway = false;
   let job = null;
   let pageOn = false;
   let pageStamp = 0;
@@ -466,8 +482,40 @@ async function main() {
   let lastSession = '';
   let codingSince = 0;
   let layer = '';
-  const last = { hooks: 0, proc: 0, usage: 0, limits: 0, health: 0 };
+  const last = { hooks: 0, proc: 0, usage: 0, limits: 0, health: 0, hello: 0 };
   const due = (key, ms, now) => (now - last[key] >= ms ? ((last[key] = now), true) : false);
+
+  async function connect() {
+    loadToken();
+    try {
+      if (linked && miblo) {
+        await miblo.hello();
+        return true;
+      }
+      const next = new MibloStatus();
+      const hello = await next.hello();
+      miblo = next;
+      screen = miblo.screen({ tool: TOOL });
+      console.log(awayLogged ? 'Miblo de volta' : `CursorSTYH 4Miblo ${VERSION}, Miblo ${hello.version}, API ${hello.api}`);
+      linked = true;
+      awayLogged = false;
+      pageOn = false;
+      job = null;
+      lastSession = '';
+      await safe(() => screen.release());
+      await safe(() => screen.clear());
+      return true;
+    } catch (e) {
+      if (!awayLogged) console.error('Miblo fora:', e.code || e.message || e);
+      linked = false;
+      awayLogged = true;
+      pageOn = false;
+      job = null;
+      lastSession = '';
+      if (e instanceof MibloError && (e.code === 'not_authorised' || e.code === 'no_token')) delete process.env.MIBLO_TOKEN;
+      return false;
+    }
+  }
 
   async function ensurePage(data) {
     const stamp = fs.statSync(path.join(ROOT, PAGE)).mtimeMs;
@@ -477,7 +525,15 @@ async function main() {
       pageOn = false;
     }
     if (pageOn) return;
-    await screen.page(PAGE, { data, quality: 'high', max: 'ultra', render: 'realtime' });
+    const sent = await screen.page(PAGE, { data, quality: 'high', max: 'ultra', render: 'realtime' });
+    if (!took(sent)) {
+      pageOn = false;
+      if (!deskAway) console.log('Miblo Desk desligado');
+      deskAway = true;
+      return;
+    }
+    if (deskAway) console.log('Miblo Desk de volta');
+    deskAway = false;
     pageOn = true;
     pageStamp = stamp;
     lastSent = JSON.stringify(data);
@@ -486,10 +542,15 @@ async function main() {
 
   async function sendPage(data) {
     await ensurePage(data);
+    if (!pageOn) return;
     const packed = JSON.stringify(data);
     if (packed === lastSent) return;
     try {
-      await screen.data(data);
+      const sent = await screen.data(data);
+      if (!took(sent)) {
+        pageOn = false;
+        return;
+      }
       lastSent = packed;
     } catch (e) {
       if (e instanceof MibloError && e.code === 'no_page') pageOn = false;
@@ -544,8 +605,9 @@ async function main() {
       }
     }
     if (due('proc', 4000, now)) live.cursorOn = await cursorOpen();
-    if (due('limits', 60_000, now)) mibloCmd(['rotate', 'off']);
     if (due('usage', 60_000, now)) refreshUsage().catch((e) => console.error('limites:', e.message));
+    if (!linked || due('hello', 8000, now)) await connect();
+    if (linked && due('limits', 60_000, now)) mibloCmd(['rotate', 'off']);
 
     const batch = readNewEvents(offset);
     offset = batch.offset;
@@ -579,15 +641,18 @@ async function main() {
       );
     }
 
+    // Miblo or the Desk can be off. Waiting is not a crash.
+    if (!linked) return true;
+
     // The alert goes first: a page or pin problem must not hold it back.
     const steps = live.cursorOn
       ? [
           ['sessão', () => sendSession(state, need)],
           ['tela', () => sendPage(pageData(state, need))],
-          ['pin', () => syncPin(wantedPin(state, now, codingSince), screen, now)],
+          ['pin', () => syncPin(wantedPin(state, now, codingSince), screen, now, state === 'idle')],
         ]
       : [
-          ['pin', () => syncPin('', screen, now)],
+          ['pin', () => syncPin(wantedPin('idle', now, 0), screen, now, true)],
           ['fechar', closeAll],
         ];
     let failed = 0;
@@ -595,6 +660,12 @@ async function main() {
       try {
         await step();
       } catch (e) {
+        if (away(e)) {
+          linked = false;
+          pageOn = false;
+          job = null;
+          return true;
+        }
         failed++;
         console.error(`${name}:`, e.code || e.message || e);
       }
@@ -603,7 +674,7 @@ async function main() {
   };
 
   // One tick at a time. After a minute of nothing but errors, leave: run.mjs
-  // starts a clean copy.
+  // starts a clean copy. Miblo being off does not count.
   let lastGood = Date.now();
   for (;;) {
     try {

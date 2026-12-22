@@ -7,6 +7,10 @@ $ErrorActionPreference = 'Continue'
 $raw = [Console]::In.ReadToEnd()
 $root = Split-Path -Parent $PSScriptRoot
 $stateDir = Join-Path $root 'state'
+try {
+  . (Join-Path $PSScriptRoot 'wake.ps1')
+  Start-CursorStyh
+} catch {}
 $nodeCmd = Get-Command node -ErrorAction SilentlyContinue
 $node = if ($nodeCmd) { $nodeCmd.Source } else { Join-Path ${env:ProgramFiles} 'nodejs\node.exe' }
 $hook = Join-Path $env:LOCALAPPDATA 'Miblo\bin\hook.js'
