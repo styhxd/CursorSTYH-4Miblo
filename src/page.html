@@ -412,7 +412,7 @@ function paintHeat(d) {
     reading('disk', disks[1]?.name || 'SSD', disks[1]?.c),
   ];
   const top = worst(heat);
-  const hold = top === 'mild' || top === 'warm' || top === 'hot';
+  const hold = top === 'warm' || top === 'hot';
   document.body.classList.toggle('hold', hold);
   $('tlab').textContent = T.heat;
   $('tstat').textContent = T[top] || T.miss;

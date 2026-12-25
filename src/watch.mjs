@@ -46,6 +46,8 @@ const CURSOR_TURN = 72_000;
 const TEMPS_TURN = 8_000;
 const COMPUTER_TURN = 8_000;
 const QUIET_TEMPS_EVERY = 80_000;
+const WARM_HOLD = 16_000;
+const WARM_GAP = 48_000;
 const QUIET_AFTER = 120_000;
 const SCAN_STALE = 12_000;
 const STUCK_WHEN_BLIND = 15_000;
@@ -412,17 +414,26 @@ function heatBand(kind, c) {
   return 'ok';
 }
 
-function heatHold() {
+function heatWorst() {
   const t = live.temps;
-  if (!t) return false;
-  const levels = [heatBand('cpu', t.cpu), heatBand('gpu', t.gpu), ...(t.disks || []).map((d) => heatBand('disk', d.c))];
-  return levels.some((lv) => lv === 'mild' || lv === 'warm' || lv === 'hot');
+  if (!t) return 'miss';
+  const rank = { miss: 0, ok: 1, mild: 2, warm: 3, hot: 4 };
+  return [heatBand('cpu', t.cpu), heatBand('gpu', t.gpu), ...(t.disks || []).map((d) => heatBand('disk', d.c))]
+    .reduce((w, lv) => (rank[lv] > rank[w] ? lv : w), 'ok');
+}
+
+function heatHold(now) {
+  const lv = heatWorst();
+  // Yellow is common on these NVMe drives. It stays in the short glance, not on the Desk.
+  if (lv === 'hot') return true;
+  if (lv === 'warm') return now % (WARM_HOLD + WARM_GAP) < WARM_HOLD;
+  return false;
 }
 
 function wantedDesk(state, now, codingSince) {
   if (state === 'needs_you' || state === 'done') return { pin: APP, view: 'cursor' };
-  // Hotter than it should be: the thermometer page keeps the Desk.
-  if (heatHold()) return { pin: APP, view: 'temps' };
+  // Orange gets a short hold. Red keeps the Desk until it cools.
+  if (heatHold(now)) return { pin: APP, view: 'temps' };
   const computer = readJson(path.join(MIBLO_DATA, 'apps.json'))?.enabled?.includes(COMPUTER);
   // Quiet: never back to the pet, whose screen always says "limites indisponíveis".
   if (state !== 'working') {
