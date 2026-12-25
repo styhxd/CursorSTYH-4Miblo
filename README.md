@@ -9,7 +9,7 @@ Companion local para o Miblo Desk. A integração oficial do Cursor já cobre tr
 
 Nada disso aprova, responde ou começa tarefa. A regra do Miblo continua: ele mostra, não interfere.
 
-Enquanto o Cursor trabalha, esta página fica no Desk e o Meu computador aparece por 8 segundos a cada minuto e meio. Quando o Cursor fica quieto ou fechado, fica só o Meu computador: a tela do mascote não entra, porque nela o Miblo sempre escreve "limites indisponíveis" e não há opção para esconder. A página só entra enquanto o Cursor está aberto.
+Enquanto o Cursor trabalha, esta página fica no Desk. A cada ciclo entram 8 segundos de temperaturas e, se o Meu computador estiver ligado, mais 8 segundos dele. Quando o Cursor fica quieto ou fechado, fica o Meu computador: a tela do mascote não entra, porque nela o Miblo sempre escreve "limites indisponíveis" e não há opção para esconder. Com o Cursor aberto e quieto, as temperaturas ainda aparecem por 8 segundos a cada 80. Precisa de você e Pronto ficam na página do Cursor, sem rodízio.
 
 ## Como o aviso funciona
 
@@ -51,3 +51,5 @@ Quando o Cursor abre uma pasta, ele também sobe o companion se ele não estiver
 Enquanto o Cursor trabalha, o monitor da cena mostra os comandos e arquivos da vez. Embaixo ficam Auto e API, a hora e há quanto tempo a tarefa roda. Se o Cursor pedir confirmação, o Miblo fica amarelo e apita. Quando a tarefa termina, a tela fica azul e diz quanto levou.
 
 A tela padrão de limites do Miblo fica desligada neste computador, porque o Cursor não alimenta aquele painel. Os números do Cursor ficam nesta página.
+
+A tela de temperaturas mostra CPU, GPU e cada SSD NVMe, com o nome da peça e o grau. A cor é o estado: verde ok, amarelo morno, laranja quente, vermelho risco. Sem leitura aparece um traço, nunca zero. Os limites do NVMe ficam mais altos que os de HD, para 60 °C não virar alarme falso. Se alguma peça passar do ponto, essa tela fica no Desk até esfriar. Precisa de você e Pronto continuam na frente. Neste Dell a CPU só responde a um leitor elevado: a tarefa `CursorSTYH-CPU` lê o sensor e grava `state/cpu.json`. SSD e GPU não pedem administrador.

@@ -61,6 +61,24 @@
   body.needs #ask, body.done #ask { display: flex; }
   body.needs #card { background: #ffc14d; }
   body.needs #ask b, body.needs #ask span { color: #2a1804; }
+
+  #temps { display: none; }
+  body.temps #lab, body.temps #mood, body.temps #term, body.temps #card,
+  body.temps .lim, body.temps #caption, body.temps #ask { display: none; }
+  body.temps #temps { display: block; }
+  #tlab { position: absolute; left: 10px; top: 7px; font-size: 13px; font-weight: 750; line-height: 16px; letter-spacing: .02em; }
+  #tstat { position: absolute; right: 10px; top: 6px; font-size: 14px; font-weight: 800; line-height: 17px; }
+  .cell { position: absolute; width: 110px; height: 100px; }
+  .cell .tn { position: absolute; left: 9px; top: 7px; font-size: 12px; font-weight: 800; letter-spacing: .06em; color: #fff6ea; }
+  .cell .tv { position: absolute; left: 8px; top: 26px; font-size: 34px; font-weight: 650; letter-spacing: -.05em; line-height: 34px; font-variant-numeric: tabular-nums; color: #fff6ea; }
+  .cell .tv small { font-size: 16px; font-weight: 750; margin-left: 1px; opacity: .9; vertical-align: 10px; }
+  .cell .lv { position: absolute; left: 9px; top: 66px; font-size: 12px; font-weight: 800; line-height: 14px; }
+  #g0 { left: 7px; top: 28px; }
+  #g1 { left: 123px; top: 28px; }
+  #g2 { left: 7px; top: 134px; }
+  #g3 { left: 123px; top: 134px; }
+  body.hold #tstat { animation: heatpulse 1.1s ease-in-out infinite; }
+  @keyframes heatpulse { 50% { opacity: .55; } }
 </style>
 </head>
 <body class="idle">
@@ -73,13 +91,23 @@
 <div class="lim" id="lb"><div class="row"><span class="k">API</span><span class="n" id="v2"></span></div><div class="bar"><u id="u2"></u></div></div>
 <div id="caption"><span id="f1" class="cut"></span><span id="f2" class="cut"></span></div>
 <div id="ask"><b id="askWord" class="cut"></b><span id="askSub" class="cut"></span></div>
+<div id="temps">
+  <div id="tlab">Calor</div>
+  <div id="tstat"></div>
+  <div class="cell" id="g0"><span class="tn">CPU</span><span class="tv" id="n0"></span><span class="lv" id="l0"></span></div>
+  <div class="cell" id="g1"><span class="tn">GPU</span><span class="tv" id="n1"></span><span class="lv" id="l1"></span></div>
+  <div class="cell" id="g2"><span class="tn" id="d0">SSD</span><span class="tv" id="n2"></span><span class="lv" id="l2"></span></div>
+  <div class="cell" id="g3"><span class="tn" id="d1">SSD</span><span class="tv" id="n3"></span><span class="lv" id="l3"></span></div>
+</div>
 <script>
 const LANG = window.miblo?.lang === 'en' ? 'en' : 'pt';
 const T = {
   pt: { working: 'Código', needs: 'Esperando', done: 'Pronto', idle: 'Quieto', approve: 'aprove no Cursor', reset: 'zera', ask: 'Sua vez', doneWord: 'Terminou', doneSub: 'pode conferir', ready: 'pronto', hello: 'vamos lá', noLimits: 'sem limites agora',
-    k: { sh: '$', mcp: 'mcp', edit: 'edit', find: 'busca', read: 'lê', web: 'web', del: 'apaga', task: 'agente', ask: '?' } },
+    k: { sh: '$', mcp: 'mcp', edit: 'edit', find: 'busca', read: 'lê', web: 'web', del: 'apaga', task: 'agente', ask: '?' },
+    heat: 'Calor', ok: 'Ok', mild: 'Morno', warm: 'Quente', hot: 'Risco', miss: 'Sem leitura', none: 'sem leitura' },
   en: { working: 'Coding', needs: 'Waiting', done: 'Done', idle: 'Quiet', approve: 'approve in Cursor', reset: 'resets', ask: 'Your turn', doneWord: 'Finished', doneSub: 'ready to check', ready: 'ready', hello: 'here we go', noLimits: 'no limits yet',
-    k: { sh: '$', mcp: 'mcp', edit: 'edit', find: 'find', read: 'read', web: 'web', del: 'del', task: 'agent', ask: '?' } },
+    k: { sh: '$', mcp: 'mcp', edit: 'edit', find: 'find', read: 'read', web: 'web', del: 'del', task: 'agent', ask: '?' },
+    heat: 'Heat', ok: 'Ok', mild: 'Warm', warm: 'Hot', hot: 'Risk', miss: 'No reading', none: 'no reading' },
 }[LANG];
 
 const $ = (id) => document.getElementById(id);
@@ -96,7 +124,11 @@ const LOOK = {
   done: { wall: ['#1a2234', '#24344c', '#34506c'], rain: '#9ec7ff', glow: '158,199,255', eye: '#9ec7ff' },
 };
 let mood = 'idle';
+let view = 'cursor';
+let heat = [];
 const rain = Array.from({ length: 20 }, (_, i) => ({ x: 184 + (i * 17) % 48, y: (i * 13) % 50, v: 18 + (i % 5) * 4 }));
+const TONE = { ok: '#8ee0a8', mild: '#ffc14d', warm: '#ff8a3d', hot: '#f25c54', miss: '#9a8fa3' };
+const RANK = { miss: 0, ok: 1, mild: 2, warm: 3, hot: 4 };
 
 function box(x, y, w, h, r, fill) {
   g.fillStyle = fill;
@@ -107,7 +139,104 @@ function oval(x, y, rx, ry, fill) {
   g.beginPath(); g.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); g.fill();
 }
 
+function band(kind, c) {
+  if (c == null || !Number.isFinite(c)) return 'miss';
+  // CPU of this HX stays fine near 90. GPU throttles near 87. NVMe runs hotter than a hard disk.
+  const t = kind === 'cpu' ? [85, 92, 97] : kind === 'gpu' ? [75, 83, 87] : [65, 75, 82];
+  if (c >= t[2]) return 'hot';
+  if (c >= t[1]) return 'warm';
+  if (c >= t[0]) return 'mild';
+  return 'ok';
+}
+function fillOf(kind, c) {
+  if (c == null || !Number.isFinite(c)) return 0;
+  const span = kind === 'cpu' ? [40, 100] : kind === 'gpu' ? [30, 95] : [30, 90];
+  return Math.max(.12, Math.min(1, (c - span[0]) / (span[1] - span[0])));
+}
+function worst(rows) {
+  const alert = rows.reduce((w, r) => (RANK[r.lv] > RANK[w] ? r.lv : w), 'ok');
+  if (alert !== 'ok') return alert;
+  return rows.some((r) => r.lv === 'miss') ? 'miss' : 'ok';
+}
+
+function thermo(cx, top, fill, color, miss, t, alert) {
+  const tubeW = 16, tubeH = 52, bulb = 13;
+  const left = cx - tubeW / 2;
+  const bulbY = top + tubeH - 2;
+  g.save();
+  g.lineJoin = 'round';
+  g.lineCap = 'round';
+  if (!miss && alert) {
+    g.globalAlpha = .18 + Math.sin(t * 3) * .08;
+    g.fillStyle = color;
+    g.beginPath(); g.arc(cx, bulbY, bulb + 8, 0, Math.PI * 2); g.fill();
+    g.globalAlpha = 1;
+  }
+  g.fillStyle = 'rgba(12,8,16,.55)';
+  g.beginPath(); g.roundRect(left, top, tubeW, tubeH, 8); g.fill();
+  g.beginPath(); g.arc(cx, bulbY, bulb, 0, Math.PI * 2); g.fill();
+  g.strokeStyle = miss ? 'rgba(255,246,234,.28)' : color;
+  g.globalAlpha = miss ? 1 : .9;
+  g.lineWidth = 1.8;
+  g.beginPath(); g.roundRect(left, top, tubeW, tubeH, 8); g.stroke();
+  g.beginPath(); g.arc(cx, bulbY, bulb, 0, Math.PI * 2); g.stroke();
+  g.globalAlpha = 1;
+  if (!miss) {
+    const rise = Math.max(8, fill * (tubeH - 10));
+    const y = top + tubeH - rise;
+    const liquid = g.createLinearGradient(cx, y, cx, bulbY + bulb);
+    liquid.addColorStop(0, '#fff6ea');
+    liquid.addColorStop(.18, color);
+    liquid.addColorStop(1, color);
+    g.fillStyle = liquid;
+    g.beginPath(); g.arc(cx, bulbY, bulb - 3, 0, Math.PI * 2); g.fill();
+    g.beginPath(); g.roundRect(left + 3.2, y, tubeW - 6.4, rise + 6, 5); g.fill();
+    g.fillStyle = 'rgba(255,255,255,.55)';
+    g.beginPath(); g.roundRect(left + 4.4, y + 3, 2.2, Math.max(6, rise - 8), 1.2); g.fill();
+    g.fillStyle = 'rgba(255,255,255,.35)';
+    g.beginPath(); g.ellipse(cx - 3.4, bulbY - 3, 2.4, 3.2, -.4, 0, Math.PI * 2); g.fill();
+  }
+  g.strokeStyle = 'rgba(255,246,234,.5)';
+  g.lineWidth = 1.2;
+  for (let i = 0; i < 5; i++) {
+    const y = top + 7 + i * 9;
+    const long = i % 2 === 0;
+    g.beginPath(); g.moveTo(left + tubeW + 3, y); g.lineTo(left + tubeW + (long ? 8 : 5), y); g.stroke();
+  }
+  g.restore();
+}
+
+function paintTemps(ms) {
+  const t = ms / 1000;
+  const top = worst(heat.length ? heat : [{ lv: 'miss' }]);
+  const wash = { ok: '#1a1420', mild: '#2a2010', warm: '#2c160c', hot: '#2c1010', miss: '#1a1420' }[top];
+  const wall = g.createLinearGradient(0, 0, 0, 240);
+  wall.addColorStop(0, wash);
+  wall.addColorStop(1, '#120e16');
+  g.fillStyle = wall;
+  g.fillRect(0, 0, 240, 240);
+  const cells = [[7, 28], [123, 28], [7, 134], [123, 134]];
+  cells.forEach(([x, y], i) => {
+    const row = heat[i] || { lv: 'miss', c: null, kind: 'disk' };
+    const color = TONE[row.lv];
+    const alert = row.lv === 'mild' || row.lv === 'warm' || row.lv === 'hot';
+    box(x, y, 110, 100, 16, alert ? 'rgba(255,246,234,.10)' : 'rgba(255,246,234,.07)');
+    if (alert) {
+      g.fillStyle = color;
+      g.globalAlpha = row.lv === 'hot' ? .22 : .12;
+      g.beginPath(); g.roundRect(x, y, 110, 100, 16); g.fill();
+      g.globalAlpha = 1;
+    }
+    g.strokeStyle = alert ? color : 'rgba(255,246,234,.14)';
+    g.lineWidth = row.lv === 'hot' ? 2.2 : 1.4;
+    g.beginPath(); g.roundRect(x + .7, y + .7, 108.6, 98.6, 16); g.stroke();
+    thermo(x + 86, y + 12, fillOf(row.kind, row.c), color, row.lv === 'miss', t + i, alert);
+  });
+  requestAnimationFrame(paint);
+}
+
 function paint(ms) {
+  if (view === 'temps') return paintTemps(ms);
   const t = ms / 1000;
   const L = LOOK[mood];
 
@@ -270,10 +399,48 @@ function clock() {
 }
 setInterval(clock, 1000);
 
+function reading(kind, name, c) {
+  const n = c == null || c === '' || !Number.isFinite(Number(c)) ? null : Math.round(Number(c));
+  return { kind, name, c: n, lv: band(kind, n) };
+}
+function paintHeat(d) {
+  const disks = Array.isArray(d.temps?.disks) ? d.temps.disks : [];
+  heat = [
+    reading('cpu', 'CPU', d.temps?.cpu),
+    reading('gpu', 'GPU', d.temps?.gpu),
+    reading('disk', disks[0]?.name || 'SSD', disks[0]?.c),
+    reading('disk', disks[1]?.name || 'SSD', disks[1]?.c),
+  ];
+  const top = worst(heat);
+  const hold = top === 'mild' || top === 'warm' || top === 'hot';
+  document.body.classList.toggle('hold', hold);
+  $('tlab').textContent = T.heat;
+  $('tstat').textContent = T[top] || T.miss;
+  $('tstat').style.color = TONE[top];
+  heat.forEach((row, i) => {
+    if (i >= 2) $(i === 2 ? 'd0' : 'd1').textContent = row.name;
+    const n = $('n' + i);
+    n.replaceChildren(document.createTextNode(row.c == null ? '–' : String(row.c)));
+    if (row.c != null) n.append(Object.assign(document.createElement('small'), { textContent: '°C' }));
+    n.style.color = row.lv === 'ok' || row.lv === 'miss' ? '#fff6ea' : TONE[row.lv];
+    n.style.fontSize = row.c >= 100 ? '28px' : '';
+    const show = row.lv !== 'ok';
+    $('l' + i).textContent = !show ? '' : row.lv === 'miss' ? T.none : T[row.lv];
+    $('l' + i).style.color = TONE[row.lv];
+  });
+}
+
 function show(d) {
   d = d || {};
   mood = { needs_you: 'needs', working: 'working', done: 'done' }[d.state] || 'idle';
-  document.body.className = mood;
+  view = d.view === 'temps' && mood !== 'needs' && mood !== 'done' ? 'temps' : 'cursor';
+  document.body.className = view === 'temps' ? 'temps' : mood;
+  if (view !== 'temps') document.body.classList.remove('hold');
+  if (view === 'temps') {
+    paintHeat(d);
+    window.miblo?.quality?.('high');
+    return;
+  }
   $('mood').textContent = T[mood];
   limit(d.limitsOk ? pct(d.auto) : null, $('v1'), $('u1'));
   limit(d.limitsOk ? pct(d.api) : null, $('v2'), $('u2'));
@@ -308,6 +475,13 @@ const SAMPLES = {
   nolimits: { ...BASE, state: 'idle', limitsOk: false, reset: '', term: [] },
   needs: { ...BASE, state: 'needs_you', note: 'clique em Run no Cursor', term: [...LOG, { k: 'sh', t: 'git push origin master', s: 'run' }] },
   done: { ...BASE, state: 'done' },
+  temps: { ...BASE, state: 'working', view: 'temps', temps: { cpu: 83, gpu: 65, disks: [{ name: 'ADATA', c: 64 }, { name: 'WD', c: 60 }] } },
+  tempsok: { ...BASE, state: 'idle', view: 'temps', temps: { cpu: 62, gpu: 51, disks: [{ name: 'ADATA', c: 48 }, { name: 'WD', c: 44 }] } },
+  tempswarm: { ...BASE, state: 'working', view: 'temps', temps: { cpu: 88, gpu: 78, disks: [{ name: 'ADATA', c: 68 }, { name: 'WD', c: 66 }] } },
+  tempshot: { ...BASE, state: 'working', view: 'temps', temps: { cpu: 94, gpu: 84, disks: [{ name: 'ADATA', c: 77 }, { name: 'WD', c: 76 }] } },
+  tempscrit: { ...BASE, state: 'working', view: 'temps', temps: { cpu: 98, gpu: 89, disks: [{ name: 'ADATA', c: 84 }, { name: 'WD', c: 83 }] } },
+  tempsmiss: { ...BASE, state: 'idle', view: 'temps', temps: { cpu: null, gpu: 65, disks: [{ name: 'ADATA', c: 64 }] } },
+  temps100: { ...BASE, state: 'working', view: 'temps', temps: { cpu: 100, gpu: 65, disks: [{ name: 'ADATA', c: 64 }, { name: 'WD', c: 60 }] } },
 };
 const sample = () => show(SAMPLES[location.hash.slice(1)] || SAMPLES.idle);
 if (window.miblo?.data) show(window.miblo.data);

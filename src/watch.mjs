@@ -18,6 +18,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MibloStatus, MibloError } from '@miblo/status';
 import { readCursorUsage } from './usage.mjs';
+import { readTemps } from './temps.mjs';
 
 const MIBLO_DATA = path.join(process.env.LOCALAPPDATA || '', 'Miblo', 'data');
 
@@ -41,8 +42,10 @@ const APP = 'cursor-desk';
 const COMPUTER = 'computador';
 const VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
 
-const CURSOR_TURN = 80_000;
+const CURSOR_TURN = 72_000;
+const TEMPS_TURN = 8_000;
 const COMPUTER_TURN = 8_000;
+const QUIET_TEMPS_EVERY = 80_000;
 const QUIET_AFTER = 120_000;
 const SCAN_STALE = 12_000;
 const STUCK_WHEN_BLIND = 15_000;
@@ -192,6 +195,7 @@ const live = {
   cursorOn: true,
   usage: null,
   usageWhy: '',
+  temps: null,
   pending: new Map(),
   term: [],
 };
@@ -374,11 +378,12 @@ function needsYou(now) {
 
 // ------------------------------------------------------------------- page
 
-function pageData(state, need) {
+function pageData(state, need, view) {
   const u = live.usage;
   const shell = /^shell$/i.test(live.tool);
   return {
     state,
+    view: view === 'temps' ? 'temps' : 'cursor',
     folder: live.folder,
     file: shell ? '' : clip(live.file, 28),
     note: need ? need.word : '',
@@ -389,6 +394,7 @@ function pageData(state, need) {
     api: u ? u.api : null,
     reset: u ? u.reset : '',
     limitsOk: !!u,
+    temps: live.temps,
   };
 }
 
@@ -396,13 +402,38 @@ function pageData(state, need) {
 
 const pin = { busy: false, checkedAt: 0, want: null, fails: 0 };
 
-function wantedPin(state, now, codingSince) {
-  if (state === 'needs_you' || state === 'done') return APP;
+function heatBand(kind, c) {
+  if (c == null || !Number.isFinite(Number(c))) return 'miss';
+  const n = Number(c);
+  const t = kind === 'cpu' ? [85, 92, 97] : kind === 'gpu' ? [75, 83, 87] : [65, 75, 82];
+  if (n >= t[2]) return 'hot';
+  if (n >= t[1]) return 'warm';
+  if (n >= t[0]) return 'mild';
+  return 'ok';
+}
+
+function heatHold() {
+  const t = live.temps;
+  if (!t) return false;
+  const levels = [heatBand('cpu', t.cpu), heatBand('gpu', t.gpu), ...(t.disks || []).map((d) => heatBand('disk', d.c))];
+  return levels.some((lv) => lv === 'mild' || lv === 'warm' || lv === 'hot');
+}
+
+function wantedDesk(state, now, codingSince) {
+  if (state === 'needs_you' || state === 'done') return { pin: APP, view: 'cursor' };
+  // Hotter than it should be: the thermometer page keeps the Desk.
+  if (heatHold()) return { pin: APP, view: 'temps' };
   const computer = readJson(path.join(MIBLO_DATA, 'apps.json'))?.enabled?.includes(COMPUTER);
   // Quiet: never back to the pet, whose screen always says "limites indisponíveis".
-  if (state !== 'working') return computer ? COMPUTER : live.cursorOn ? APP : '';
-  if (!computer) return APP;
-  return (now - codingSince) % (CURSOR_TURN + COMPUTER_TURN) < CURSOR_TURN ? APP : COMPUTER;
+  if (state !== 'working') {
+    if (live.cursorOn && now % QUIET_TEMPS_EVERY < TEMPS_TURN) return { pin: APP, view: 'temps' };
+    return { pin: computer ? COMPUTER : live.cursorOn ? APP : '', view: 'cursor' };
+  }
+  const cycle = CURSOR_TURN + TEMPS_TURN + (computer ? COMPUTER_TURN : 0);
+  const t = (now - codingSince) % cycle;
+  if (t < CURSOR_TURN) return { pin: APP, view: 'cursor' };
+  if (t < CURSOR_TURN + TEMPS_TURN) return { pin: APP, view: 'temps' };
+  return { pin: computer ? COMPUTER : APP, view: 'cursor' };
 }
 
 // Compares with what Miblo really holds, so a command that failed is retried.
@@ -448,6 +479,22 @@ function cursorOpen() {
   });
 }
 
+let tempsBusy = false;
+async function refreshTemps() {
+  if (tempsBusy) return;
+  tempsBusy = true;
+  try {
+    const next = await readTemps();
+    if (next) live.temps = next;
+  } finally {
+    tempsBusy = false;
+  }
+}
+
+function wakeCpuReader() {
+  execFile('schtasks.exe', ['/Run', '/TN', 'CursorSTYH-CPU'], { windowsHide: true, timeout: 8000 }, () => {});
+}
+
 async function refreshUsage() {
   const u = await readCursorUsage();
   if (u.ok) {
@@ -463,6 +510,8 @@ async function refreshUsage() {
 async function main() {
   ensureHooks();
   trimEvents();
+  wakeCpuReader();
+  refreshTemps().catch(() => {});
 
   const prior = readNewEvents(0);
   let offset = prior.offset;
@@ -482,7 +531,7 @@ async function main() {
   let lastSession = '';
   let codingSince = 0;
   let layer = '';
-  const last = { hooks: 0, proc: 0, usage: 0, limits: 0, health: 0, hello: 0 };
+  const last = { hooks: 0, proc: 0, usage: 0, temps: 0, cpu: 0, limits: 0, health: 0, hello: 0 };
   const due = (key, ms, now) => (now - last[key] >= ms ? ((last[key] = now), true) : false);
 
   async function connect() {
@@ -606,6 +655,8 @@ async function main() {
     }
     if (due('proc', 4000, now)) live.cursorOn = await cursorOpen();
     if (due('usage', 60_000, now)) refreshUsage().catch((e) => console.error('limites:', e.message));
+    if (due('temps', 4000, now)) refreshTemps().catch(() => {});
+    if (due('cpu', 30_000, now)) wakeCpuReader();
     if (!linked || due('hello', 8000, now)) await connect();
     if (linked && due('limits', 60_000, now)) mibloCmd(['rotate', 'off']);
 
@@ -636,6 +687,8 @@ async function main() {
           pending: [...live.pending.values()].map((p) => ({ tool: p.tool, s: Math.round((now - p.at) / 1000), limit: p.limit ?? null })),
           scan: scan.last && { ...scan.last, ageMs: now - scan.at, restarts: scan.restarts },
           pin: pin.want,
+          view: live.view || 'cursor',
+          temps: live.temps,
           usage: live.usage ? 'ok' : live.usageWhy,
         }),
       );
@@ -645,14 +698,17 @@ async function main() {
     if (!linked) return true;
 
     // The alert goes first: a page or pin problem must not hold it back.
-    const steps = live.cursorOn
+    const desk = wantedDesk(live.cursorOn ? state : 'idle', now, codingSince);
+    live.view = desk.view;
+    const hold = desk.view === 'temps';
+    const steps = live.cursorOn || hold
       ? [
-          ['sessão', () => sendSession(state, need)],
-          ['tela', () => sendPage(pageData(state, need))],
-          ['pin', () => syncPin(wantedPin(state, now, codingSince), screen, now, state === 'idle')],
+          ...(live.cursorOn ? [['sessão', () => sendSession(state, need)]] : []),
+          ['tela', () => sendPage(pageData(state, need, desk.view))],
+          ['pin', () => syncPin(desk.pin, screen, now, state === 'idle' && !hold)],
         ]
       : [
-          ['pin', () => syncPin(wantedPin('idle', now, 0), screen, now, true)],
+          ['pin', () => syncPin(desk.pin, screen, now, true)],
           ['fechar', closeAll],
         ];
     let failed = 0;

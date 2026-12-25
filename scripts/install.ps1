@@ -26,6 +26,11 @@ if (-not (Test-Path (Join-Path $root 'node_modules\@miblo\status'))) {
   }
 }
 
+# CPU on this Dell answers only to an elevated reader. Start it when the task
+# is already registered; registering itself needs one admin approval.
+$cpuTask = Get-ScheduledTask -TaskName 'CursorSTYH-CPU' -ErrorAction SilentlyContinue
+if ($cpuTask) { Start-ScheduledTask -TaskName 'CursorSTYH-CPU' -ErrorAction SilentlyContinue }
+
 $startup = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Startup\CursorSTYH-4Miblo.vbs'
 $vbs = @"
 Set sh = CreateObject("Wscript.Shell")
